@@ -15,166 +15,161 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-#ifndef TINKERFORGE_BRICKLET_STEPPER_DRIVER_H
-#define TINKERFORGE_BRICKLET_STEPPER_DRIVER_H
+#ifndef CMERESEARCH_STEPPER_DRIVER__TINKERFORGE_BRICKLET_STEPPER_DRIVER_HPP_
+#define CMERESEARCH_STEPPER_DRIVER__TINKERFORGE_BRICKLET_STEPPER_DRIVER_HPP_
 
-#define IPCON_EXPOSE_MILLISLEEP
-
-#include <string>
-#include <stdio.h>
+#include <atomic>
 #include <chrono>
-#include <iostream>
+#include <condition_variable>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <string>
 #include <thread>
-#include <cmath>
 
-#include "../tinkerforge/ip_connection.h"
-#include "../tinkerforge/bricklet_silent_stepper_v2.h"
+#include "cmeresearch_stepper_driver/bricklet_io.hpp"
+#include "cmeresearch_stepper_driver/stepper_config.hpp"
 
+namespace cmeresearch_stepper_driver
+{
 
-class StepperDriver {
-    public:
-      // constructor
-      StepperDriver(
-          std::string bricklet_host,
-          int bricklet_port,
-          std::string brick_position,
-          int step_resolution,
-          bool interpolation,
-          int acceleration,
-          int deceleration,
-          int steps_per_revolution,
-          double gear_ratio,
-          int max_step_vel,
-          int standstill_current = 200,
-          int motor_run_current = 800,
-          int standstill_delay_time = 300,
-          int power_down_time = 5000,
-          int stealth_threshold = 1000,
-          int coolstep_threshold = 1001,
-          int classic_threshold = 2000,
-          bool high_velocity_chopper_mode = false,
-          // Freewheel mode governs the standstill behaviour when standstill_current
-          // is 0 (see SilentStepper V2 set_stealth_configuration):
-          //   0 = Normal, 1 = Freewheeling, 2 = Coil short LS, 3 = Coil short HS.
-          // Default 0 preserves the previous behaviour (firmware default).
-          int freewheel_mode = 0
-      );
-      // destructor
-      ~StepperDriver()
-      {
-		  shutdownStepper();
-          ipcon_destroy(&ipcon_);
-      }
-      // init
-      int init();
-      void run();
-      void drive_forward();
-      void drive_backward();
-      void stop();
-      // parameters for the driver state
+enum class LogLevel { Debug, Info, Warn, Error };
+using LogFn = std::function<void(LogLevel, const std::string &)>;
 
-
-      int get_current_velocity();
-      int get_current_position();
-      int get_input_voltage();       // mV, as reported by the bricklet
-      int get_current_consumption(); // mA, as reported by the bricklet
-      int get_new_state();
-      int get_previous_state();
-      bool get_under_voltage_triggered();
-      bool consume_voltage_recovered();
-      void set_velocity(double cmd_vel);
-
-
-
-    private:
-        IPConnection ipcon_;
-        SilentStepperV2 brickletStepperV2_;
-
-        // parameters set by launch file
-        int step_resolution_;
-        int steps_per_revolution_;
-        double gear_ratio_;
-        int max_step_vel_;
-        int acceleration_;
-        int deceleration_;
-        int wheel_name_;
-        std::string brick_position_;
-        int bricklet_port_;
-        std::string bricklet_host_;
-        bool stepper_enabled_;
-        bool interpolation_;
-        bool bricklet_is_configured_;
-        bool under_voltage_triggered_;
-        bool reset_after_under_voltage_triggered_;
-        // parameters for motor (hopefully they don't need to be parameters to be changed from outside
-        int standstill_current_;
-        int motor_run_current_;
-        int standstill_delay_time_;
-        int power_down_time_;
-        int stealth_threshold_;
-        int coolstep_threshold_;
-        int classic_threshold_;
-        bool high_velocity_chopper_mode_;
-        int freewheel_mode_;
-
-
-        // hardware info coming from the bricklet
-        std::string hw_bricklet_uid_;
-        std::string hw_bricklet_connected_uid_;
-        char hw_bricklet_position_;
-        uint8_t hw_bricklet_hardware_version_[3];
-        uint8_t hw_bricklet_firmware_version_[3];
-        uint16_t hw_bricklet_device_identifier_;
-        uint8_t hw_bricklet_enumeration_type_;
-
-        // variables that represent the state of the stepper motor
-        int current_velocity_;
-  		int current_position_;
-  		int remaining_steps_;
-  		int input_voltage_;
-  		int current_consumption_;
-        int position_;
-        /*
-			SILENT_STEPPER_V2_STATE_STOP = 1
-			SILENT_STEPPER_V2_STATE_ACCELERATION = 2
-			SILENT_STEPPER_V2_STATE_RUN = 3
-			SILENT_STEPPER_V2_STATE_DEACCELERATION = 4
-			SILENT_STEPPER_V2_STATE_DIRECTION_CHANGE_TO_FORWARD = 5
-			SILENT_STEPPER_V2_STATE_DIRECTION_CHANGE_TO_BACKWARD = 6
-         */
-        int state_new_;
-        /*
-			SILENT_STEPPER_V2_STATE_STOP = 1
-			SILENT_STEPPER_V2_STATE_ACCELERATION = 2
-			SILENT_STEPPER_V2_STATE_RUN = 3
-			SILENT_STEPPER_V2_STATE_DEACCELERATION = 4
-			SILENT_STEPPER_V2_STATE_DIRECTION_CHANGE_TO_FORWARD = 5
-			SILENT_STEPPER_V2_STATE_DIRECTION_CHANGE_TO_BACKWARD = 6
-         */
-        int state_previous_;
-    	void shutdownStepper();
-		void stepperEnabled();
-		void stepperDisabled();
-
-
-        static void cb_enumerate(const char *uid, const char *connected_uid,
-                  char position, uint8_t hardware_version[3],
-                  uint8_t firmware_version[3], uint16_t device_identifier,
-                  uint8_t enumeration_type, void *user_data);
-        // try to do this without static function:
-        static void cb_connected(uint8_t reason, void *user_data);
-        static void cb_all_data(uint16_t current_velocity,
-                                int32_t current_position,
-                                int32_t remaining_steps,
-                                uint16_t input_voltage,
-                                uint16_t current_consumption,
-                                void *user_data);
-        static void cb_position_reached(int32_t position, void *user_data);
-        static void cb_new_state(uint8_t state_new, uint8_t state_previous, void *user_data);
-
-        bool ret_enabled_;
+/// Coarse driver status, derived on demand.
+enum class DriverStatus
+{
+  Connecting,          ///< brickd not reached yet / connection lost
+  WaitingForBricklet,  ///< connected, matching bricklet not (yet) configured
+  Ready,               ///< configured and receiving live data
+  Stale,               ///< configured, but no data for feedback_timeout_s
+  Error,               ///< the bricklet rejected the configuration
 };
 
+const char * to_string(DriverStatus status);
 
+/// State of a position move (control_mode "position").
+struct MoveStatus
+{
+  enum class State { Idle, Moving, Reached, Aborted };
+  State state = State::Idle;
+  int32_t target = 0;          ///< expected end position (motor frame, microsteps)
+  int32_t final_position = 0;  ///< position reported when the move ended
+  std::string reason;          ///< why it was aborted
+};
 
-#endif //TINKERFORGE_BRICKLET_STEPPER_DRIVER_H
+/// Drives one TinkerForge SilentStepper Bricklet 2.0 in continuous-drive mode.
+///
+/// Threading: BrickletIo callbacks (handle_*) run on the bindings' callback
+/// thread, start() runs connection attempts on its own thread, and the public
+/// command/feedback methods are called from the ROS executor. Device
+/// configuration and the command path are guarded by device_mutex_, the
+/// feedback snapshot by feedback_mutex_, single-word flags are atomics.
+class StepperDriver
+{
+public:
+  using Clock = std::chrono::steady_clock;
+  using NowFn = std::function<Clock::time_point()>;
+
+  /// Throws std::invalid_argument if validate(config) reports errors.
+  StepperDriver(
+    StepperConfig config, std::unique_ptr<BrickletIo> io, LogFn log = nullptr,
+    NowFn now = &Clock::now);
+  ~StepperDriver();
+
+  StepperDriver(const StepperDriver &) = delete;
+  StepperDriver & operator=(const StepperDriver &) = delete;
+
+  /// Start connecting to brickd in the background. Attempts repeat every
+  /// connect_retry_ms until brickd answers; afterwards the bindings reconnect
+  /// automatically. The bricklet is configured whenever it is enumerated.
+  void start();
+
+  DriverStatus status() const;
+
+  /// Command a signed motor-shaft velocity [rad/s] (motor frame, i.e. after
+  /// gear ratio and direction mirroring). 0 ramps down to standstill.
+  /// Ignored unless the bricklet is configured.
+  void command_velocity(double motor_rad_s);
+
+  /// Ramp the motor down to standstill.
+  void stop();
+
+  /// Latest data. While status() is not Ready, `valid` is false and the
+  /// velocity is 0, so consumers never integrate frozen values.
+  StepperFeedback feedback() const;
+
+  // --- position control (motor frame, microsteps) -------------------------------
+  /// Start a move: by `steps` (relative) or to counter position `steps`
+  /// (absolute; requires is_referenced()). `max_velocity` 0 uses max_step_vel.
+  /// Returns false and sets `error` if the move cannot start (not ready,
+  /// another move running, not referenced, bricklet rejected it).
+  bool start_move(bool absolute, int32_t steps, uint16_t max_velocity, std::string * error);
+  /// Ramp down and mark the running move as aborted with `reason`.
+  void cancel_move(const std::string & reason);
+  MoveStatus move_status() const;
+  /// Define the current position as `position` (e.g. 0 at the home position).
+  bool set_reference(int32_t position, std::string * error);
+  /// True once set_reference() succeeded since the bricklet was (re)configured
+  /// — a bricklet reset restarts its step counter at 0.
+  bool is_referenced() const {return referenced_.load();}
+
+  // --- BrickletIo event handlers (public for tests) ---------------------------
+  void handle_connected(bool auto_reconnect);
+  void handle_disconnected();
+  void handle_enumerate(const EnumerateInfo & info);
+  void handle_all_data(
+    uint16_t velocity, int32_t position, int32_t remaining_steps,
+    uint16_t input_voltage_mv, uint16_t current_consumption_ma);
+  void handle_new_state(uint8_t state_new, uint8_t state_previous);
+  void handle_position_reached(int32_t position);
+
+private:
+  void log(LogLevel level, const std::string & msg) const;
+  void abort_move(const std::string & reason);
+  void connect_loop();
+  void configure_device_locked(const std::string & uid);
+  void ensure_enabled_locked();
+  bool is_stale() const;
+
+  const StepperConfig config_;
+  const uint8_t step_resolution_register_;
+  std::unique_ptr<BrickletIo> io_;
+  LogFn log_;
+  NowFn now_;
+
+  // Connection thread
+  std::thread connect_thread_;
+  std::mutex stop_mutex_;
+  std::condition_variable stop_cv_;
+  bool stopping_ = false;
+
+  // Guards device creation/configuration and the command path.
+  mutable std::mutex device_mutex_;
+  bool device_created_ = false;
+  std::string device_uid_;
+  bool enabled_ = false;            // driver stage enabled by us since (re)configure
+
+  std::atomic<bool> connected_{false};
+  std::atomic<bool> configured_{false};
+  std::atomic<bool> config_error_{false};
+  // Last direction sent to the bricklet (+1/-1); sign fallback while the
+  // position is not changing.
+  std::atomic<int> commanded_direction_{1};
+  std::atomic<bool> rearm_pending_{false};
+
+  mutable std::mutex feedback_mutex_;
+  StepperFeedback feedback_;
+  bool have_position_ = false;
+  Clock::time_point last_data_{};
+
+  // Position move. Lock order: device_mutex_ before move_mutex_.
+  mutable std::mutex move_mutex_;
+  MoveStatus move_;
+  std::atomic<bool> referenced_{false};
+};
+
+}  // namespace cmeresearch_stepper_driver
+
+#endif  // CMERESEARCH_STEPPER_DRIVER__TINKERFORGE_BRICKLET_STEPPER_DRIVER_HPP_
