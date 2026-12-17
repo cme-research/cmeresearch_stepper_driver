@@ -1,5 +1,6 @@
 /*
 Copyright (C) 2025 Christian Ehrmann
+SPDX-License-Identifier: GPL-3.0-only
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -102,7 +103,7 @@ struct ConfigCheck
 namespace detail
 {
 inline void require_range(
-  ConfigCheck & check, const char * name, long value, long min, long max)
+  ConfigCheck & check, const char * name, int64_t value, int64_t min, int64_t max)
 {
   if (value < min || value > max) {
     check.errors.push_back(
@@ -118,7 +119,7 @@ inline ConfigCheck validate(const StepperConfig & c)
 {
   ConfigCheck check;
   using detail::require_range;
-  constexpr long kU16 = 65535;
+  constexpr int64_t kU16 = 65535;
 
   require_range(check, "bricklet_port", c.port, 1, kU16);
   const char pos = static_cast<char>(std::tolower(static_cast<unsigned char>(c.brick_position)));

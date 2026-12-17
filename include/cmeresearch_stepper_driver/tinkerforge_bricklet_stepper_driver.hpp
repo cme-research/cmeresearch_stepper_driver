@@ -1,5 +1,6 @@
 /*
 Copyright (C) 2025 Christian Ehrmann
+SPDX-License-Identifier: GPL-3.0-only
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -74,7 +75,7 @@ public:
   /// Throws std::invalid_argument if validate(config) reports errors.
   StepperDriver(
     StepperConfig config, std::unique_ptr<BrickletIo> io, LogFn log = nullptr,
-    NowFn now = &Clock::now);
+    NowFn now = & Clock::now);
   ~StepperDriver();
 
   StepperDriver(const StepperDriver &) = delete;

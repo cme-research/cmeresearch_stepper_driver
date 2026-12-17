@@ -1,5 +1,6 @@
 /*
 Copyright (C) 2025 Christian Ehrmann
+SPDX-License-Identifier: GPL-3.0-only
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -54,6 +55,23 @@ inline uint16_t rad_s_to_step_velocity(
     std::abs(motor_rad_s) / (2.0 * M_PI) * steps_per_revolution * microsteps;
   const double cap = std::clamp(static_cast<double>(max_step_vel), 0.0, 65535.0);
   return static_cast<uint16_t>(std::lround(std::min(requested, cap)));
+}
+
+/// Convert a signed bricklet velocity [microsteps/s on the motor shaft] into the
+/// signed wheel angular velocity [rad/s] (REP 103): the inverse of the command
+/// path (wheel rad/s * gear_ratio -> motor rad/s -> microsteps/s). The sign is
+/// kept. Returns 0 for a non-positive divisor or non-finite input.
+inline double step_velocity_to_wheel_rad_s(
+  double step_velocity, int steps_per_revolution, int microsteps, double gear_ratio)
+{
+  const double steps_per_wheel_rev =
+    static_cast<double>(steps_per_revolution) * microsteps * gear_ratio;
+  if (!std::isfinite(step_velocity) || !(steps_per_wheel_rev > 0.0) ||
+    !std::isfinite(steps_per_wheel_rev))
+  {
+    return 0.0;
+  }
+  return step_velocity * 2.0 * M_PI / steps_per_wheel_rev;
 }
 
 /// Direction of travel derived from two consecutive position readings

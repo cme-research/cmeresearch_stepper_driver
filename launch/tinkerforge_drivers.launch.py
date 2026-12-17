@@ -1,4 +1,8 @@
-"""Example: run a single stepper driver node for one wheel.
+# Copyright 2026 CME Research
+# SPDX-License-Identifier: GPL-3.0-only
+
+"""
+Example: run a single stepper driver node for one wheel.
 
 The robot launch files in cmeresearch_bringup start one of these per wheel.
 """

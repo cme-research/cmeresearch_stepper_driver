@@ -1,5 +1,6 @@
 /*
 Copyright (C) 2025 Christian Ehrmann
+SPDX-License-Identifier: GPL-3.0-only
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -37,10 +38,13 @@ namespace cmeresearch_stepper_driver
 namespace
 {
 
+using cmeresearch_msgs::msg::RobotState;
+
 /// All parameters are read once at start-up; declaring them read-only makes
 /// `ros2 param set` fail visibly instead of silently having no effect.
 template<typename T>
-T declare(rclcpp::Node & node, const std::string & name, const T & default_value,
+T declare(
+  rclcpp::Node & node, const std::string & name, const T & default_value,
   const std::string & description)
 {
   rcl_interfaces::msg::ParameterDescriptor d;
@@ -131,7 +135,7 @@ bool SilentStepperDriverWrapper::initialize()
   // --- validation -------------------------------------------------------------
   auto fail = [&](const std::string & msg) {
       RCLCPP_ERROR(logger, "[%s] %s", wheel_name_.c_str(), msg.c_str());
-      publish_state("error");
+      publish_state(RobotState::DRIVER_ERROR);
       return false;
     };
   if (brick_position.size() != 1) {
@@ -156,7 +160,7 @@ bool SilentStepperDriverWrapper::initialize()
     for (const auto & e : check.errors) {
       RCLCPP_ERROR(logger, "[%s] invalid parameter: %s", wheel_name_.c_str(), e.c_str());
     }
-    publish_state("error");
+    publish_state(RobotState::DRIVER_ERROR);
     return false;
   }
   // Position moves run without a command stream; the watchdog only guards
@@ -181,7 +185,8 @@ bool SilentStepperDriverWrapper::initialize()
     c.high_velocity_chopper_mode ? "on" : "off", c.freewheel_mode, c.under_voltage_mv,
     c.under_voltage_hysteresis_mv);
 
-  feedback_pub_ = n.create_publisher<cmeresearch_msgs::msg::TinkerStepperFeedback>("drive_output", 10);
+  feedback_pub_ = n.create_publisher<cmeresearch_msgs::msg::TinkerStepperFeedback>("drive_output",
+      10);
 
   if (!hw_simulation_) {
     driver_ = std::make_unique<StepperDriver>(
@@ -193,11 +198,11 @@ bool SilentStepperDriverWrapper::initialize()
           case LogLevel::Error: RCLCPP_ERROR(logger, "%s", msg.c_str()); break;
         }
       });
-    publish_state("connecting");
+    publish_state(RobotState::DRIVER_CONNECTING);
     // Connects in the background and keeps retrying while brickd is not up yet.
     driver_->start();
   } else {
-    publish_state("initialized");
+    publish_state(RobotState::DRIVER_INITIALIZED);
   }
 
   if (position_mode_) {
@@ -220,7 +225,7 @@ bool SilentStepperDriverWrapper::initialize()
       robot_state_sub_ = n.create_subscription<cmeresearch_msgs::msg::RobotState>(
         robot_state_topic, rclcpp::QoS(1).transient_local().reliable(),
         [this](const cmeresearch_msgs::msg::RobotState::SharedPtr msg) {
-          const bool stop = msg->state == "emergency_stop";
+          const bool stop = msg->state == RobotState::STATE_EMERGENCY_STOP;
           if (stop && !emergency_stop_.exchange(true)) {
             RCLCPP_WARN(node_->get_logger(), "[%s] Emergency stop: aborting / refusing moves",
               wheel_name_.c_str());
@@ -314,8 +319,8 @@ void SilentStepperDriverWrapper::handle_accepted(std::shared_ptr<GoalHandle> goa
     execute_thread_.join();   // the previous goal already finished
   }
   execute_thread_ = std::thread([this, goal_handle]() {
-      execute(goal_handle);
-      goal_active_.store(false);
+        execute(goal_handle);
+        goal_active_.store(false);
     });
 }
 
@@ -521,6 +526,7 @@ void SilentStepperDriverWrapper::timer_callback()
     sim_tick(dt);
     std::lock_guard<std::mutex> lock(sim_mutex_);
     msg.current_velocity = static_cast<float>(sim_velocity_);
+    msg.wheel_velocity = static_cast<float>(wheel_rad_s(sim_velocity_));
     msg.current_position = static_cast<int32_t>(std::lround(sim_position_));
     feedback_pub_->publish(msg);
     return;
@@ -529,7 +535,9 @@ void SilentStepperDriverWrapper::timer_callback()
   const StepperFeedback fb = driver_->feedback();
   // Undo mirror_direction so the sign matches the command convention.
   // (feedback() reports 0 velocity whenever the data is not live.)
-  msg.current_velocity = static_cast<float>(mirror_direction_ ? -fb.velocity : fb.velocity);
+  const double velocity = mirror_direction_ ? -fb.velocity : fb.velocity;
+  msg.current_velocity = static_cast<float>(velocity);
+  msg.wheel_velocity = static_cast<float>(wheel_rad_s(velocity));
   msg.current_position = fb.position;
   msg.remaining_steps = fb.remaining_steps;
   msg.input_voltage = fb.input_voltage_mv;
@@ -539,33 +547,41 @@ void SilentStepperDriverWrapper::timer_callback()
   update_state(fb.under_voltage);
 }
 
+double SilentStepperDriverWrapper::wheel_rad_s(double step_velocity) const
+{
+  return step_velocity_to_wheel_rad_s(
+    step_velocity, config_.steps_per_revolution, config_.microsteps, gear_ratio_);
+}
+
 void SilentStepperDriverWrapper::update_state(bool under_voltage)
 {
   const auto status = driver_->status();
   std::string next;
   switch (status) {
     case DriverStatus::Error:
-      next = "error";
+      next = RobotState::DRIVER_ERROR;
       break;
     case DriverStatus::Connecting:
     case DriverStatus::WaitingForBricklet:
     case DriverStatus::Stale:
-      next = was_ready_ ? "disconnected" : "connecting";
+      next = was_ready_ ? RobotState::DRIVER_DISCONNECTED : RobotState::DRIVER_CONNECTING;
       break;
     case DriverStatus::Ready:
       if (under_voltage) {
-        next = "low_voltage";
-      } else if (state_ == "low_voltage" || state_ == "idle") {
-        next = "idle";              // recovered from low voltage
+        next = RobotState::DRIVER_LOW_VOLTAGE;
+      } else if (state_ == RobotState::DRIVER_LOW_VOLTAGE || state_ == RobotState::DRIVER_IDLE) {
+        next = RobotState::DRIVER_IDLE;              // recovered from low voltage
       } else {
-        next = "initialized";
+        next = RobotState::DRIVER_INITIALIZED;
       }
       was_ready_ = true;
       break;
   }
   if (next != state_) {
     const auto logger = node_->get_logger();
-    if (next == "disconnected" || next == "error" || next == "low_voltage") {
+    if (next == RobotState::DRIVER_DISCONNECTED || next == RobotState::DRIVER_ERROR ||
+      next == RobotState::DRIVER_LOW_VOLTAGE)
+    {
       RCLCPP_WARN(logger, "[%s] state -> %s (driver %s)", wheel_name_.c_str(), next.c_str(),
         to_string(status));
     } else {
