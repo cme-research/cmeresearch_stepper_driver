@@ -1,4 +1,4 @@
-# Copyright (C) 2025 Christian Ehrmann — GPLv3, see LICENSE.
+# Copyright (C) 2025 Christian Ehrmann — GPL-3.0-only, see LICENSE.
 """Node-level tests for stepper_driver_node, no hardware required.
 
 * A node in hw_simulation mode (mirror_direction, gear_ratio 2) must turn

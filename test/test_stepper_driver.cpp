@@ -1,4 +1,4 @@
-// Copyright (C) 2025 Christian Ehrmann — GPLv3, see LICENSE.
+// Copyright (C) 2025 Christian Ehrmann — GPL-3.0-only, see LICENSE.
 //
 // StepperDriver logic against a fake BrickletIo: connection retries, brickd
 // disconnects, stale feedback, configuration errors and the command path.
