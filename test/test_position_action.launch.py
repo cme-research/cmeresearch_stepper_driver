@@ -1,22 +1,22 @@
 # Copyright (C) 2025 Christian Ehrmann — GPL-3.0-only, see LICENSE.
+# SPDX-License-Identifier: GPL-3.0-only
 """control_mode "position": MoveSteps action + zero_position service (hw_simulation)."""
 
 import time
 import unittest
 
+from action_msgs.msg import GoalStatus
+from cmeresearch_msgs.action import MoveSteps
+from cmeresearch_msgs.msg import RobotState
 import launch
 import launch_ros.actions
 import launch_testing
 import launch_testing.actions
 import pytest
 import rclpy
-from action_msgs.msg import GoalStatus
 from rclpy.action import ActionClient
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from std_srvs.srv import Trigger
-
-from cmeresearch_msgs.action import MoveSteps
-from cmeresearch_msgs.msg import RobotState
 
 NS = '/act'
 MAX_STEP_VEL = 4000

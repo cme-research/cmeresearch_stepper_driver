@@ -1,4 +1,5 @@
 // Copyright (C) 2025 Christian Ehrmann — GPL-3.0-only, see LICENSE.
+// SPDX-License-Identifier: GPL-3.0-only
 
 #include <gtest/gtest.h>
 
@@ -7,7 +8,12 @@
 
 #include "cmeresearch_stepper_driver/stepper_math.hpp"
 
-using namespace cmeresearch_stepper_driver;
+using cmeresearch_stepper_driver::CommandWatchdog;
+using cmeresearch_stepper_driver::direction_from_position_delta;
+using cmeresearch_stepper_driver::rad_s_to_step_velocity;
+using cmeresearch_stepper_driver::step_resolution_to_register;
+using cmeresearch_stepper_driver::step_velocity_to_wheel_rad_s;
+using cmeresearch_stepper_driver::update_under_voltage;
 
 TEST(StepResolution, MapsPowersOfTwoToRegister)
 {
@@ -47,6 +53,46 @@ TEST(StepVelocity, NonFiniteIsZero)
 {
   EXPECT_EQ(rad_s_to_step_velocity(std::numeric_limits<double>::quiet_NaN(), 200, 8, 5000), 0);
   EXPECT_EQ(rad_s_to_step_velocity(std::numeric_limits<double>::infinity(), 200, 8, 5000), 0);
+}
+
+TEST(WheelVelocity, OneWheelRevolutionPerSecond)
+{
+  // 200 steps x 8 microsteps x gear 2 = 3200 microsteps per wheel revolution.
+  EXPECT_NEAR(step_velocity_to_wheel_rad_s(3200.0, 200, 8, 2.0), 2.0 * M_PI, 1e-9);
+  EXPECT_DOUBLE_EQ(step_velocity_to_wheel_rad_s(0.0, 200, 8, 2.0), 0.0);
+}
+
+TEST(WheelVelocity, KeepsSign)
+{
+  EXPECT_LT(step_velocity_to_wheel_rad_s(-800.0, 200, 8, 1.0), 0.0);
+  EXPECT_NEAR(step_velocity_to_wheel_rad_s(-800.0, 200, 8, 1.0), -M_PI, 1e-9);
+}
+
+TEST(WheelVelocity, RoundTripWithCommandConversion)
+{
+  const int spr = 200;
+  const int microsteps = 16;
+  const double gear = 2.5;
+  for (const double wheel : {-3.0, -0.5, 0.25, 1.0, 2.0}) {
+    // Command path as in the driver: wheel rad/s -> motor rad/s -> microsteps/s
+    // (magnitude), sign re-applied by the caller.
+    const double motor = wheel * gear;
+    const int steps = rad_s_to_step_velocity(motor, spr, microsteps, 65535);
+    const double signed_steps = motor < 0.0 ? -steps : steps;
+    const double back = step_velocity_to_wheel_rad_s(signed_steps, spr, microsteps, gear);
+    // Rounding to whole microsteps/s: at most 0.5 microsteps/s off.
+    const double tolerance = 0.5 * 2.0 * M_PI / (spr * microsteps * gear);
+    EXPECT_NEAR(back, wheel, tolerance) << "wheel " << wheel;
+    EXPECT_EQ(std::signbit(back), std::signbit(wheel)) << "wheel " << wheel;
+  }
+}
+
+TEST(WheelVelocity, InvalidInputIsZero)
+{
+  EXPECT_DOUBLE_EQ(step_velocity_to_wheel_rad_s(100.0, 200, 8, 0.0), 0.0);
+  EXPECT_DOUBLE_EQ(step_velocity_to_wheel_rad_s(100.0, 0, 8, 1.0), 0.0);
+  EXPECT_DOUBLE_EQ(
+    step_velocity_to_wheel_rad_s(std::numeric_limits<double>::quiet_NaN(), 200, 8, 1.0), 0.0);
 }
 
 TEST(Direction, FollowsPositionDelta)

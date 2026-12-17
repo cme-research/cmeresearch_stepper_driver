@@ -21,7 +21,7 @@ twist_mux ─▶ mecanum controller ─▶ cmexa_base (ros2_control)
 
 | Name | Type | Description |
 |------|------|-------------|
-| `drive_input` (sub, velocity mode) | `cmeresearch_msgs/TinkerStepperCommand` | Wheel velocity `velocity` [rad/s]; `position` is ignored |
+| `drive_input` (sub, velocity mode) | `cmeresearch_msgs/TinkerStepperCommand` | Wheel velocity `velocity` [rad/s] |
 | `move_steps` (action, position mode) | `cmeresearch_msgs/action/MoveSteps` | Move by / to microsteps |
 | `zero_position` (service, position mode) | `std_srvs/srv/Trigger` | Define the current position as 0 |
 | `drive_output` (pub, 10 Hz) | `cmeresearch_msgs/TinkerStepperFeedback` | See below |
@@ -29,13 +29,14 @@ twist_mux ─▶ mecanum controller ─▶ cmexa_base (ros2_control)
 
 Feedback fields:
 
-- `current_velocity` — **signed microsteps/s on the motor shaft**, in the command
-  direction convention (`mirror_direction` already undone). The bricklet only
+- `wheel_velocity` — **signed wheel angular velocity in rad/s** (REP 103), in the
+  command direction convention (`mirror_direction` already undone). Use this one:
+  `wheel_velocity = current_velocity × 2π / (steps_per_revolution × step_resolution × gear_ratio)`.
+- `current_velocity` — the same as **signed microsteps/s on the motor shaft**, for
+  diagnostics, also in the command direction convention. The bricklet only
   reports a magnitude; the sign is taken from the direction the step counter
   moves, so it stays correct while the motor decelerates through a reversal.
-  `cmexa_base` converts this to wheel rad/s:
-  `wheel_rad_s = current_velocity × 2π / (steps_per_revolution × step_resolution × gear_ratio)`.
-  It is **0 whenever the data is not live** (not connected, bricklet not
+  Both are **0 whenever the data is not live** (not connected, bricklet not
   configured, or no data for `feedback_timeout`), so odometry never integrates
   a frozen value.
 - `current_position`, `remaining_steps` — raw bricklet step counters (motor frame, not mirrored).

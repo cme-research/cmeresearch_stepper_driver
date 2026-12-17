@@ -1,9 +1,12 @@
 # Copyright (C) 2025 Christian Ehrmann — GPL-3.0-only, see LICENSE.
-"""Node-level tests for stepper_driver_node, no hardware required.
+# SPDX-License-Identifier: GPL-3.0-only
+"""
+Node-level tests for stepper_driver_node, no hardware required.
 
 * A node in hw_simulation mode (mirror_direction, gear_ratio 2) must turn
   wheel rad/s commands into signed microsteps/s feedback in the joint
-  convention, clamp to max_step_vel and latch state "initialized".
+  convention plus wheel_velocity in rad/s, clamp to max_step_vel and latch
+  state "initialized".
 * A node with an invalid step_resolution must refuse to start (exit code 1).
 """
 
@@ -11,6 +14,7 @@ import math
 import time
 import unittest
 
+from cmeresearch_msgs.msg import TinkerStepperCommand, TinkerStepperFeedback
 import launch
 import launch_ros.actions
 import launch_testing
@@ -20,8 +24,6 @@ import pytest
 import rclpy
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from std_msgs.msg import String
-
-from cmeresearch_msgs.msg import TinkerStepperCommand, TinkerStepperFeedback
 
 STEPS_PER_REV = 200
 MICROSTEPS = 8
@@ -34,6 +36,11 @@ def expected_steps(wheel_rad_s):
     magnitude = min(abs(wheel_rad_s) * GEAR / (2 * math.pi) * STEPS_PER_REV * MICROSTEPS,
                     MAX_STEP_VEL)
     return math.copysign(round(magnitude), wheel_rad_s) if magnitude else 0.0
+
+
+def expected_wheel_rad_s(steps):
+    """Wheel rad/s the driver should report for a microsteps/s feedback value."""
+    return steps * 2 * math.pi / (STEPS_PER_REV * MICROSTEPS * GEAR)
 
 
 @pytest.mark.launch_test
@@ -119,21 +126,25 @@ class TestSimulatedDriver(unittest.TestCase):
     def test_forward_command_gives_positive_feedback(self):
         fb = self.command_and_wait(1.0)   # 1 rad/s * 2 / 2pi * 1600 = 509
         self.assertEqual(fb.current_velocity, 509.0)
+        self.assertAlmostEqual(fb.wheel_velocity, expected_wheel_rad_s(509.0), places=5)
         self.assertEqual(fb.header.frame_id, 'front_left')
 
     def test_reverse_command_gives_negative_feedback(self):
         # mirror_direction must be undone: sign follows the command, not the motor.
         fb = self.command_and_wait(-1.0)
         self.assertEqual(fb.current_velocity, -509.0)
+        self.assertAlmostEqual(fb.wheel_velocity, expected_wheel_rad_s(-509.0), places=5)
 
     def test_velocity_is_clamped(self):
         fb = self.command_and_wait(-100.0)
         self.assertEqual(fb.current_velocity, -float(MAX_STEP_VEL))
+        self.assertAlmostEqual(fb.wheel_velocity, expected_wheel_rad_s(-MAX_STEP_VEL), places=5)
 
     def test_zero_command_stops(self):
         self.command_and_wait(2.0)
         fb = self.command_and_wait(0.0)
         self.assertEqual(fb.current_velocity, 0.0)
+        self.assertEqual(fb.wheel_velocity, 0.0)
 
     def test_non_finite_command_is_ignored(self):
         self.command_and_wait(1.0)

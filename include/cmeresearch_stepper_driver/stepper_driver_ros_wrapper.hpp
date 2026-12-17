@@ -1,5 +1,6 @@
 /*
 Copyright (C) 2025 Christian Ehrmann
+SPDX-License-Identifier: GPL-3.0-only
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -51,7 +52,8 @@ namespace cmeresearch_stepper_driver
 ///  - aborts moves on emergency_stop from robot_state_topic
 ///
 /// Both modes:
-///  - publishes   drive_output (TinkerStepperFeedback, every 100 ms)
+///  - publishes   drive_output (TinkerStepperFeedback, every 100 ms;
+///                 wheel_velocity in rad/s, current_velocity in microsteps/s)
 ///  - publishes   state        (std_msgs/String, latched, on change):
 ///      connecting | initialized | low_voltage | idle | disconnected | error
 class SilentStepperDriverWrapper
@@ -90,6 +92,8 @@ private:
   void publish_state(const std::string & state);
   double now_s() const;
   int mirror() const {return mirror_direction_ ? -1 : 1;}
+  /// Signed microsteps/s (command direction) -> wheel rad/s.
+  double wheel_rad_s(double step_velocity) const;
 
   rclcpp::Node::SharedPtr node_;
   rclcpp::Subscription<cmeresearch_msgs::msg::TinkerStepperCommand>::SharedPtr sub_drive_cmd_;
