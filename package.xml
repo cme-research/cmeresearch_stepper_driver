@@ -6,7 +6,7 @@
   <description>ROS 2 driver for the TinkerForge Silent Stepper Bricklet 2.0 (one node per wheel).</description>
   <maintainer email="info@cme-robotics.com">Christian Ehrmann</maintainer>
   <!-- Driver code; the vendored TinkerForge bindings (src/tinkerforge, include/tinkerforge) are CC0-1.0. -->
-  <license>GPL-3.0-or-later</license>
+  <license>GPL-3.0-only</license>
   <license>CC0-1.0</license>
 
   <url type="repository">https://github.com/cme-research/cmeresearch_stepper_driver</url>
@@ -25,6 +25,8 @@
   <exec_depend>launch_ros</exec_depend>
 
   <test_depend>ament_cmake_gtest</test_depend>
+  <test_depend>ament_lint_auto</test_depend>
+  <test_depend>ament_lint_common</test_depend>
   <test_depend>launch_testing_ament_cmake</test_depend>
   <test_depend>launch_testing</test_depend>
   <test_depend>rclpy</test_depend>

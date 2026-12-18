@@ -64,6 +64,18 @@ install(DIRECTORY launch config
   DESTINATION share/${PROJECT_NAME}/)
 
 if(BUILD_TESTING)
+  find_package(ament_lint_auto REQUIRED)
+  # ament_copyright knows only GPL-3.0-or-later headers; our files carry
+  # SPDX-License-Identifier: GPL-3.0-only, checked by the CI workflow.
+  set(ament_cmake_copyright_FOUND TRUE)
+  # Vendored TinkerForge bindings (CC0, generated upstream code): not ours, not linted.
+  set(AMENT_LINT_AUTO_FILE_EXCLUDE
+    include/tinkerforge/bricklet_silent_stepper_v2.h
+    include/tinkerforge/ip_connection.h
+    src/tinkerforge/bricklet_silent_stepper_v2.c
+    src/tinkerforge/ip_connection.c)
+  ament_lint_auto_find_test_dependencies()
+
   find_package(ament_cmake_gtest REQUIRED)
   ament_add_gtest(test_stepper_math test/test_stepper_math.cpp)
   target_include_directories(test_stepper_math PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)

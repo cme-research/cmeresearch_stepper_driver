@@ -1,10 +1,10 @@
 /*
 Copyright (C) 2025 Christian Ehrmann
+SPDX-License-Identifier: GPL-3.0-only
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
+the Free Software Foundation, version 3 of the License.
 
 This program is distributed in the hope that it will be useful,
 but WITHOUT ANY WARRANTY; without even the implied warranty of
@@ -263,7 +263,8 @@ void StepperDriver::configure_device_locked(const std::string & uid)
     last_data_ = now_();
   }
   configured_.store(true);
-  log(LogLevel::Info, "Bricklet configured (" + std::to_string(config_.microsteps) + " microsteps)");
+  log(LogLevel::Info,
+      "Bricklet configured (" + std::to_string(config_.microsteps) + " microsteps)");
 }
 
 void StepperDriver::ensure_enabled_locked()

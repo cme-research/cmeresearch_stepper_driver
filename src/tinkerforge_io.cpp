@@ -1,10 +1,10 @@
 /*
 Copyright (C) 2025 Christian Ehrmann
+SPDX-License-Identifier: GPL-3.0-only
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
+the Free Software Foundation, version 3 of the License.
 
 This program is distributed in the hope that it will be useful,
 but WITHOUT ANY WARRANTY; without even the implied warranty of
@@ -148,7 +148,10 @@ public:
            silent_stepper_v2_drive_backward(&device_);
   }
 
-  int set_max_velocity(uint16_t v) override {return silent_stepper_v2_set_max_velocity(&device_, v);}
+  int set_max_velocity(uint16_t v) override
+  {
+    return silent_stepper_v2_set_max_velocity(&device_, v);
+  }
 
   int stop() override {return silent_stepper_v2_stop(&device_);}
 

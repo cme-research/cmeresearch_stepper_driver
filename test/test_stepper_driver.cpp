@@ -1,4 +1,5 @@
-// Copyright (C) 2025 Christian Ehrmann — GPLv3, see LICENSE.
+// Copyright (C) 2025 Christian Ehrmann — GPL-3.0-only, see LICENSE.
+// SPDX-License-Identifier: GPL-3.0-only
 //
 // StepperDriver logic against a fake BrickletIo: connection retries, brickd
 // disconnects, stale feedback, configuration errors and the command path.
@@ -17,7 +18,15 @@
 #include "cmeresearch_stepper_driver/stepper_config.hpp"
 #include "cmeresearch_stepper_driver/tinkerforge_bricklet_stepper_driver.hpp"
 
-using namespace cmeresearch_stepper_driver;
+using cmeresearch_stepper_driver::BrickletCallbacks;
+using cmeresearch_stepper_driver::BrickletIo;
+using cmeresearch_stepper_driver::DriverStatus;
+using cmeresearch_stepper_driver::EnumerateInfo;
+using cmeresearch_stepper_driver::LogLevel;
+using cmeresearch_stepper_driver::MoveStatus;
+using cmeresearch_stepper_driver::StepperConfig;
+using cmeresearch_stepper_driver::StepperDriver;
+using cmeresearch_stepper_driver::validate;
 using namespace std::chrono_literals;
 
 namespace
@@ -74,7 +83,10 @@ public:
     s_->connect_results.erase(s_->connect_results.begin());
     return r;
   }
-  void set_auto_reconnect(bool e) override {s_->record(std::string("auto_reconnect:") + (e ? "1" : "0"));}
+  void set_auto_reconnect(bool e) override
+  {
+    s_->record(std::string("auto_reconnect:") + (e ? "1" : "0"));
+  }
   int enumerate() override {s_->record("enumerate"); return 0;}
   void disconnect() override {s_->record("disconnect");}
   void create_device(const std::string & uid) override {s_->record("create:" + uid);}
@@ -84,7 +96,10 @@ public:
     s_->record("configure:" + std::to_string(reg));
     return s_->configure_result;
   }
-  int set_enabled(bool e) override {s_->record(std::string("enabled:") + (e ? "1" : "0")); return 0;}
+  int set_enabled(bool e) override
+  {
+    s_->record(std::string("enabled:") + (e ? "1" : "0")); return 0;
+  }
   int drive(int dir) override {s_->record("drive:" + std::to_string(dir)); return 0;}
   int set_max_velocity(uint16_t v) override {s_->record("vel:" + std::to_string(v)); return 0;}
   int stop() override {s_->record("stop"); return 0;}
@@ -98,13 +113,17 @@ public:
     s_->record("target:" + std::to_string(p));
     return s_->move_result;
   }
-  int set_current_position(int32_t p) override {s_->record("set_pos:" + std::to_string(p)); return 0;}
+  int set_current_position(int32_t p) override
+  {
+    s_->record("set_pos:" + std::to_string(p)); return 0;
+  }
 
 private:
   std::shared_ptr<FakeState> s_;
 };
 
-EnumerateInfo stepper_at(char position, const std::string & uid = "Xa1",
+EnumerateInfo stepper_at(
+  char position, const std::string & uid = "Xa1",
   EnumerateInfo::Type type = EnumerateInfo::Type::Available)
 {
   EnumerateInfo info;
@@ -336,7 +355,8 @@ TEST_F(StepperDriverTest, CommandPath)
   make_ready();
   // 2*pi rad/s = 1 rev/s = 200 * 8 microsteps/s; first command cycles the stage.
   driver_->command_velocity(2.0 * M_PI);
-  EXPECT_EQ(state_->take(), (std::vector<std::string>{"enabled:0", "enabled:1", "drive:1", "vel:1600"}));
+  EXPECT_EQ(state_->take(),
+    (std::vector<std::string>{"enabled:0", "enabled:1", "drive:1", "vel:1600"}));
 
   driver_->command_velocity(-M_PI);
   EXPECT_EQ(state_->take(), (std::vector<std::string>{"drive:-1", "vel:800"}));

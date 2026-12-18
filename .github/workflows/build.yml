@@ -22,14 +22,19 @@ jobs:
         with:
           target-ros2-distro: jazzy
           skip-tests: false
-          # Run real tests; ament linters (ctest label / pytest marker "linter") are excluded.
-          colcon-defaults: |
-            {
-              "test": {
-                "ctest-args": ["-LE", "linter"],
-                "pytest-args": ["-m", "not linter"]
-              }
-            }
+          # Runs the tests and the ament linters (ament_lint_common).
           rosdep-check: false
           package-name: cmeresearch_stepper_driver
           vcs-repo-file-url: https://raw.githubusercontent.com/cme-research/cmeresearch_stepper_driver/${{ github.head_ref || github.ref_name }}/.ci.repos
+
+  license-headers:
+    # ament_copyright does not know GPL-3.0-only, so every own source file
+    # carries an SPDX identifier instead; this job checks it.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: SPDX-License-Identifier in every source file
+        run: |
+          # Vendored TinkerForge bindings (CC0) are not ours and keep their own header.
+          missing=$(git ls-files '*.py' '*.cpp' '*.hpp' '*.h' '*.c' ':!:include/tinkerforge/' ':!:src/tinkerforge/' | xargs -r grep -L 'SPDX-License-Identifier' || true)
+          if [ -n "$missing" ]; then echo "No SPDX-License-Identifier in:"; echo "$missing"; exit 1; fi
