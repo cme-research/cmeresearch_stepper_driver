@@ -15,7 +15,17 @@ Changelog for package cmeresearch_stepper_driver
   ``hw_simulation``.
 * Bricklet position setters are acknowledged.
 * Example ``config/actuator_example.yaml``.
-* Velocity mode (wheels) unchanged; ``control_mode`` defaults to ``velocity``.
+* ``control_mode`` defaults to ``velocity`` (wheels).
+* Software e-stop in velocity mode: while ``robot_state_topic`` reports
+  ``emergency_stop`` the wheel is stopped with the bricklet's full brake and
+  every ``drive_input`` command is ignored until the state clears; a new
+  command is needed to move again. The same happens when no robot state
+  arrives for ``state_timeout`` (default 1.0 s, counted from node start until
+  the first message; 0 disables): a dead state machine stops the robot.
+  Also in ``hw_simulation``. Transitions are logged once (WARN / INFO).
+  This supplements a hardware e-stop and is not a safety function.
+* ``feedback_rate`` parameter (default 50 Hz) replaces the fixed 10 Hz
+  ``drive_output`` rate.
 
 0.2.0
 -----

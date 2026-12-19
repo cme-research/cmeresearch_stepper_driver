@@ -109,7 +109,14 @@ bool SilentStepperDriverWrapper::initialize()
     "velocity mode: stop if no command arrives for this long [s]; 0 disables");
   const auto robot_state_topic = declare<std::string>(
     n, "robot_state_topic", "/robot_state",
-    "position mode: abort moves on emergency_stop from this RobotState topic; empty disables");
+    "RobotState topic. velocity mode: full brake and ignore commands during emergency_stop or "
+    "heartbeat loss; position mode: abort moves on emergency_stop. Empty disables both");
+  const double state_timeout = declare<double>(
+    n, "state_timeout", 1.0,
+    "velocity mode: full brake if robot_state_topic is silent for this long [s] (counted from "
+    "node start until the first message); 0 disables");
+  const double feedback_rate = declare<double>(
+    n, "feedback_rate", 50.0, "drive_output publish rate [Hz], > 0");
 
   c.standstill_current = declare<int>(
     n, "standstill_current", 200, "Standstill current [mA], <= motor_run_current");
@@ -147,6 +154,12 @@ bool SilentStepperDriverWrapper::initialize()
   }
   if (!(command_timeout >= 0.0) || !std::isfinite(command_timeout)) {
     return fail("command_timeout must be >= 0 (got " + std::to_string(command_timeout) + ")");
+  }
+  if (!(state_timeout >= 0.0) || !std::isfinite(state_timeout)) {
+    return fail("state_timeout must be >= 0 (got " + std::to_string(state_timeout) + ")");
+  }
+  if (!(feedback_rate > 0.0) || !std::isfinite(feedback_rate)) {
+    return fail("feedback_rate must be > 0 (got " + std::to_string(feedback_rate) + ")");
   }
   if (control_mode != "velocity" && control_mode != "position") {
     return fail("control_mode must be 'velocity' or 'position' (got '" + control_mode + "')");
@@ -221,27 +234,39 @@ bool SilentStepperDriverWrapper::initialize()
         res->success = zero_position(&err);
         res->message = res->success ? "current position is now 0" : err;
       });
-    if (!robot_state_topic.empty()) {
-      robot_state_sub_ = n.create_subscription<cmeresearch_msgs::msg::RobotState>(
-        robot_state_topic, rclcpp::QoS(1).transient_local().reliable(),
-        [this](const cmeresearch_msgs::msg::RobotState::SharedPtr msg) {
-          const bool stop = msg->state == RobotState::STATE_EMERGENCY_STOP;
-          if (stop && !emergency_stop_.exchange(true)) {
-            RCLCPP_WARN(node_->get_logger(), "[%s] Emergency stop: aborting / refusing moves",
-              wheel_name_.c_str());
-          } else if (!stop) {
-            emergency_stop_.store(false);
-          }
-        });
-    }
   } else {
+    // Without a robot state topic there is nothing to watch: gate disabled.
+    stop_gate_ = StopGate(robot_state_topic.empty() ? 0.0 : state_timeout, now_s());
+    if (robot_state_topic.empty()) {
+      RCLCPP_WARN(
+        logger, "[%s] robot_state_topic is empty: no software e-stop / heartbeat gating",
+        wheel_name_.c_str());
+    } else if (state_timeout <= 0.0) {
+      RCLCPP_WARN(
+        logger, "[%s] state_timeout 0: heartbeat check disabled, only emergency_stop brakes",
+        wheel_name_.c_str());
+    } else {
+      RCLCPP_INFO(
+        logger, "[%s] Software e-stop on %s, heartbeat timeout %.2f s", wheel_name_.c_str(),
+        robot_state_topic.c_str(), state_timeout);
+    }
     sub_drive_cmd_ = n.create_subscription<cmeresearch_msgs::msg::TinkerStepperCommand>(
       "drive_input", 10,
       std::bind(&SilentStepperDriverWrapper::drive_callback, this, std::placeholders::_1));
   }
+  if (!robot_state_topic.empty()) {
+    robot_state_sub_ = n.create_subscription<cmeresearch_msgs::msg::RobotState>(
+      robot_state_topic, rclcpp::QoS(1).transient_local().reliable(),
+      [this](const cmeresearch_msgs::msg::RobotState::ConstSharedPtr msg) {
+        on_robot_state(*msg);
+      });
+  }
 
   last_tick_s_ = now_s();
-  timer_ = n.create_wall_timer(100ms, std::bind(&SilentStepperDriverWrapper::timer_callback, this));
+  const auto period = std::chrono::duration_cast<std::chrono::nanoseconds>(
+    std::chrono::duration<double>(1.0 / feedback_rate));
+  timer_ = n.create_wall_timer(
+    period, std::bind(&SilentStepperDriverWrapper::timer_callback, this));
 
   RCLCPP_INFO(
     logger, "[%s] Stepper driver ready, waiting for %s", wheel_name_.c_str(),
@@ -260,11 +285,68 @@ void SilentStepperDriverWrapper::publish_state(const std::string & state)
   state_pub_->publish(msg);
 }
 
+void SilentStepperDriverWrapper::on_robot_state(const cmeresearch_msgs::msg::RobotState & msg)
+{
+  const bool stop = msg.state == RobotState::STATE_EMERGENCY_STOP;
+  if (position_mode_) {
+    if (stop && !emergency_stop_.exchange(true)) {
+      RCLCPP_WARN(node_->get_logger(), "[%s] Emergency stop: aborting / refusing moves",
+        wheel_name_.c_str());
+    } else if (!stop) {
+      emergency_stop_.store(false);
+    }
+    return;
+  }
+  // Receive time on the steady clock, not header.stamp.
+  const double now = now_s();
+  stop_gate_.on_robot_state(now, stop);
+  update_stop_gate(now);   // brake immediately, not only at the next timer tick
+}
+
 // --- velocity mode -----------------------------------------------------------------
+
+bool SilentStepperDriverWrapper::update_stop_gate(double now)
+{
+  const auto reason = stop_gate_.reason(now);
+  if (reason == stop_reason_) {
+    return reason != StopGate::Reason::None;
+  }
+  const auto logger = node_->get_logger();
+  if (reason == StopGate::Reason::None) {
+    RCLCPP_INFO(
+      logger, "[%s] %s cleared: accepting velocity commands again", wheel_name_.c_str(),
+      to_string(stop_reason_));
+  } else {
+    if (reason == StopGate::Reason::StateTimeout) {
+      RCLCPP_WARN(
+        logger, "[%s] No robot state for %.2f s: full brake, ignoring velocity commands",
+        wheel_name_.c_str(), stop_gate_.timeout());
+    } else {
+      RCLCPP_WARN(
+        logger, "[%s] Emergency stop: full brake, ignoring velocity commands",
+        wheel_name_.c_str());
+    }
+    if (stop_reason_ == StopGate::Reason::None) {
+      // Disarm the command watchdog: the wheel is stopped already.
+      watchdog_.feed(now, false);
+      if (hw_simulation_) {
+        std::lock_guard<std::mutex> lock(sim_mutex_);
+        sim_velocity_ = 0;
+      } else {
+        driver_->full_brake();
+      }
+    }
+  }
+  stop_reason_ = reason;
+  return reason != StopGate::Reason::None;
+}
 
 void SilentStepperDriverWrapper::drive_callback(
   const cmeresearch_msgs::msg::TinkerStepperCommand::SharedPtr msg)
 {
+  if (update_stop_gate(now_s())) {
+    return;   // e-stop / heartbeat loss: every velocity command is ignored
+  }
   if (!std::isfinite(msg->velocity)) {
     RCLCPP_WARN_THROTTLE(
       node_->get_logger(), *node_->get_clock(), 1000, "Ignoring non-finite velocity command");
@@ -506,6 +588,9 @@ void SilentStepperDriverWrapper::timer_callback()
   const double dt = now - last_tick_s_;
   last_tick_s_ = now;
 
+  if (!position_mode_) {
+    update_stop_gate(now);
+  }
   if (watchdog_.expired(now)) {
     RCLCPP_WARN(
       node_->get_logger(), "[%s] No velocity command for %.2f s, stopping the wheel",

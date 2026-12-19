@@ -24,7 +24,8 @@ twist_mux ─▶ mecanum controller ─▶ cmexa_base (ros2_control)
 | `drive_input` (sub, velocity mode) | `cmeresearch_msgs/TinkerStepperCommand` | Wheel velocity `velocity` [rad/s] |
 | `move_steps` (action, position mode) | `cmeresearch_msgs/action/MoveSteps` | Move by / to microsteps |
 | `zero_position` (service, position mode) | `std_srvs/srv/Trigger` | Define the current position as 0 |
-| `drive_output` (pub, 10 Hz) | `cmeresearch_msgs/TinkerStepperFeedback` | See below |
+| `robot_state_topic` (sub, default `/robot_state`) | `cmeresearch_msgs/RobotState` | Software e-stop and heartbeat, see [Software e-stop](#software-e-stop-velocity-mode) |
+| `drive_output` (pub, `feedback_rate`, 50 Hz) | `cmeresearch_msgs/TinkerStepperFeedback` | See below |
 | `state` (pub, latched, on change) | `std_msgs/String` | See [Driver states](#driver-states) |
 
 Feedback fields:
@@ -82,7 +83,9 @@ node into `error` and make it exit instead of being truncated silently.
 | `hw_simulation` | `false` | No hardware: feedback echoes the commanded velocity / simulates moves |
 | `control_mode` | `velocity` | `velocity` (wheels, `drive_input`) or `position` (actuators, `move_steps`) |
 | `command_timeout` | `0.5` | Velocity mode: stop the wheel if no command arrives for this long [s]; `0` disables |
-| `robot_state_topic` | `/robot_state` | Position mode: abort moves while this `RobotState` is `emergency_stop`; empty disables |
+| `robot_state_topic` | `/robot_state` | `RobotState` topic. Velocity mode: full brake and ignore commands during `emergency_stop` or heartbeat loss; position mode: abort moves while `emergency_stop`. Empty disables both |
+| `state_timeout` | `1.0` | Velocity mode: full brake and ignore commands if no robot state arrives for this long [s]; counted from node start until the first message; `0` disables the heartbeat check (e-stop still works) |
+| `feedback_rate` | `50.0` | `drive_output` publish rate [Hz], > 0 |
 | `feedback_timeout` | `0.5` | Bricklet data older than this counts as lost [s] (data arrives every 100 ms) |
 | `connect_retry_ms` | `1000` | Wait between attempts to reach brickd [ms] |
 | `standstill_current`, `motor_run_current` | `200`, `800` | [mA]; `standstill_current` ≤ `motor_run_current` |
@@ -115,6 +118,35 @@ by the driver instead of scaled by `cmexa_base`:
 
 `cmeresearch_bringup`'s tests check that all wheels of one robot use the same
 values; the cross-repo match is not checked automatically yet.
+
+## Software e-stop (velocity mode)
+
+> **This is a software stop.** It supplements a hardware emergency stop and is
+> **not a safety function** in the sense of EN ISO 13849. It depends on ROS,
+> brickd, the network and this node working; a hardware e-stop must cut the
+> motor power independently of it.
+
+The node subscribes `robot_state_topic` (`cmeresearch_msgs/RobotState`, reliable +
+transient-local, depth 1; `sm_robot` publishes it as a 200 ms heartbeat). The
+velocity path is blocked while either
+
+- the latest robot state is `emergency_stop`, or
+- no robot state was **received** for `state_timeout` (heartbeat loss; receive
+  time on the steady clock, not `header.stamp`). Until the first message arrives,
+  the timeout counts from node start, so a driver started without any state
+  machine stops after `state_timeout` too.
+
+On entering this condition the wheel stops **immediately with the bricklet's
+active full brake** (`silent_stepper_v2_full_brake`, no deceleration ramp; can be
+violent at speed) and the velocity setpoint is set to 0. Every `drive_input`
+command is ignored until the condition clears; then the wheel stays still until
+the next command arrives. In `hw_simulation` the simulated velocity drops to 0
+the same way. Each transition is logged once: WARN on enter, INFO on leave.
+
+With `state_timeout: 0` only `emergency_stop` brakes; with an empty
+`robot_state_topic` the whole gate is off (e.g. bench tests without `sm_robot`).
+In position mode the heartbeat is not used; `emergency_stop` aborts and refuses
+moves (ramped stop, see below).
 
 ## Position mode (stand-alone actuators)
 
@@ -187,6 +219,7 @@ For a single-wheel example see `launch/tinkerforge_drivers.launch.py`.
   reset the bricklet is fully re-configured.
 - **Configuration** is sent with acknowledgement; a rejected value is logged and
   reported as `error`.
+- **Software e-stop / heartbeat:** see [Software e-stop](#software-e-stop-velocity-mode).
 - **Command watchdog:** the bricklet keeps driving at the last commanded speed
   (continuous-drive mode). If no command arrives for `command_timeout`, the node
   commands standstill and logs a warning. Commands normally arrive at the
@@ -210,6 +243,8 @@ For a single-wheel example see `launch/tinkerforge_drivers.launch.py`.
 | State stays `connecting`, no `Found SilentStepper V2 … at port x` log | No Silent Stepper 2.0 at that `brick_position` |
 | `rejected the configuration (error …)`, state `error` | The bricklet refused a value (e.g. current above its limit) |
 | `No velocity command for 0.50 s, stopping the wheel` | The controller (`cmexa_base` / `ros2_control_node`) stopped sending |
+| `No robot state for 1.00 s: full brake, ignoring velocity commands` | `sm_robot` (`cmeresearch_robot_state`) not running / not reachable, or wrong `robot_state_topic`. Set `state_timeout: 0` for bench tests without it |
+| `Emergency stop: full brake, ignoring velocity commands` | The robot is in `emergency_stop`; reset it (webapp or joystick) |
 | State `disconnected` | brickd restarted / USB lost / bricklet unplugged; reconnects automatically |
 | Wheel turns the wrong way | Flip `mirror_direction` for that wheel |
 | Odometry too fast / slow | `steps_per_revolution`, `step_resolution` or `gear_ratio` of this driver do not match the real drive |
@@ -224,6 +259,7 @@ For a single-wheel example see `launch/tinkerforge_drivers.launch.py`.
 | `src/tinkerforge_io.cpp` | `BrickletIo` implementation on the TinkerForge bindings |
 | `include/cmeresearch_stepper_driver/bricklet_io.hpp` | `BrickletIo` interface (seam used by the tests) |
 | `include/cmeresearch_stepper_driver/stepper_config.hpp` | `StepperConfig`, `StepperFeedback`, parameter validation |
+| `include/cmeresearch_stepper_driver/stop_gate.hpp` | `StopGate`: pure e-stop / heartbeat decision for the velocity path |
 | `include/cmeresearch_stepper_driver/stepper_math.hpp` | Pure helpers (unit conversion, step-resolution register, direction, under-voltage hysteresis, command watchdog) |
 | `src/tinkerforge/`, `include/tinkerforge/` | Vendored TinkerForge C bindings (`ip_connection`, `bricklet_silent_stepper_v2`; CC0, see `tfextern/license.txt`) |
 | `config/cmexaiii.yaml` | Example parameter file (CMEXAIII) |
@@ -243,17 +279,25 @@ Tests (no hardware needed):
 - `test/test_stepper_math.cpp` (gtest) — step-resolution mapping, rad/s → microsteps/s
   conversion and clamping, direction from step-counter deltas, under-voltage
   hysteresis, command watchdog.
+- `test/test_stop_gate.cpp` (gtest) — `StopGate`: e-stop blocks, leaving it allows
+  again, heartbeat timeout blocks, timeout 0 disables, timeout counted from start
+  until the first message.
 - `test/test_stepper_driver.cpp` (gtest) — `StepperDriver` against a fake
   `BrickletIo`: parameter validation, connection retries, only the bricklet at
   `brick_position` is configured, rejected configuration → `error`, stale data and
   brickd disconnects report velocity 0, reconfiguration after reconnect, command
-  path, under-voltage re-arm, shutdown; position moves (relative / absolute,
+  path, full brake, under-voltage re-arm, shutdown; position moves (relative / absolute,
   reference, velocity cap, cancel, abort on disconnect / reconfiguration).
 - `test/test_node_simulation.launch.py` (launch_testing) — runs the node with
   `hw_simulation`, mirroring and gear ratio 2: command → signed feedback, clamping,
   zero and NaN commands, command watchdog (stop after 0.5 s), integrated position,
+  50 Hz feedback,
   read-only parameters, latched `initialized` state, and an invalid
   `step_resolution` making the node exit with code 1.
+- `test/test_stop_gate.launch.py` (launch_testing) — velocity mode in `hw_simulation`:
+  `emergency_stop` stops the wheel at once and blocks commands until it clears,
+  heartbeat loss stops it after `state_timeout` despite commands, a node without
+  any robot state stops after the timeout since start.
 - `test/test_position_action.launch.py` (launch_testing) — position mode in
   `hw_simulation` through a real action client: relative move with feedback,
   absolute move only after `zero_position`, second goal rejected, cancel,

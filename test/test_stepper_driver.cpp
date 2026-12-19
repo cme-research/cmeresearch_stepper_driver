@@ -103,6 +103,7 @@ public:
   int drive(int dir) override {s_->record("drive:" + std::to_string(dir)); return 0;}
   int set_max_velocity(uint16_t v) override {s_->record("vel:" + std::to_string(v)); return 0;}
   int stop() override {s_->record("stop"); return 0;}
+  int full_brake() override {s_->record("full_brake"); return 0;}
   int set_steps(int32_t steps) override
   {
     s_->record("steps:" + std::to_string(steps));
@@ -366,6 +367,27 @@ TEST_F(StepperDriverTest, CommandPath)
 
   driver_->command_velocity(1000.0);  // clamped to max_step_vel
   EXPECT_EQ(state_->take(), (std::vector<std::string>{"drive:1", "vel:8000"}));
+}
+
+TEST_F(StepperDriverTest, FullBrakeBrakesAndClearsTheSetpoint)
+{
+  make_ready();
+  driver_->command_velocity(2.0 * M_PI);
+  state_->take();
+
+  driver_->full_brake();
+  EXPECT_EQ(state_->take(), (std::vector<std::string>{"full_brake", "vel:0"}));
+
+  // Driving again needs a new command, which sets direction and speed.
+  driver_->command_velocity(M_PI);
+  EXPECT_EQ(state_->take(), (std::vector<std::string>{"drive:1", "vel:800"}));
+}
+
+TEST_F(StepperDriverTest, FullBrakeIsANoOpWhenNotConfigured)
+{
+  make_driver();
+  driver_->full_brake();
+  EXPECT_FALSE(state_->called("full_brake"));
 }
 
 TEST_F(StepperDriverTest, UnderVoltageRecoveryRearmsDriverStage)

@@ -80,6 +80,10 @@ if(BUILD_TESTING)
   ament_add_gtest(test_stepper_math test/test_stepper_math.cpp)
   target_include_directories(test_stepper_math PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 
+  # E-stop / robot-state heartbeat gating of the velocity path.
+  ament_add_gtest(test_stop_gate test/test_stop_gate.cpp)
+  target_include_directories(test_stop_gate PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+
   # Driver logic against a fake BrickletIo: reconnects, stale data, config errors.
   ament_add_gtest(test_stepper_driver test/test_stepper_driver.cpp TIMEOUT 60)
   target_link_libraries(test_stepper_driver stepper_driver_core)
@@ -87,6 +91,8 @@ if(BUILD_TESTING)
   # Node-level test: runs stepper_driver_node in hw_simulation mode.
   find_package(launch_testing_ament_cmake REQUIRED)
   add_launch_test(test/test_node_simulation.launch.py TIMEOUT 120)
+  # Software e-stop / robot-state heartbeat gating of drive_input.
+  add_launch_test(test/test_stop_gate.launch.py TIMEOUT 120)
   # control_mode "position": MoveSteps action in hw_simulation.
   add_launch_test(test/test_position_action.launch.py TIMEOUT 180)
 endif()
