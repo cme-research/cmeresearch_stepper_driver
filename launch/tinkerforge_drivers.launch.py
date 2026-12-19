@@ -22,7 +22,7 @@ def generate_launch_description():
                 ('drive_output', '/cmexa_base/front_right/feedback'),
             ],
             parameters=[{
-                'bricklet_host': '192.168.1.102',
+                'bricklet_host': 'localhost',  # brickd on this host
                 'bricklet_port': 4223,
                 'brick_position': 'a',
                 'step_resolution': 8,  # microsteps: 1, 2, 4, ..., 256
