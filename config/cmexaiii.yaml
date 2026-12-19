@@ -23,6 +23,11 @@
     hw_simulation: false
     command_timeout: 0.5
     feedback_timeout: 0.5
+    # Software e-stop (not a safety function): full brake while /robot_state is
+    # emergency_stop or silent for state_timeout [s].
+    robot_state_topic: /robot_state
+    state_timeout: 1.0
+    feedback_rate: 50.0
     connect_retry_ms: 1000
     # Freewheel at standstill: standstill_current 0 only takes effect with
     # freewheel_mode 1 on the SilentStepper V2.

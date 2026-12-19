@@ -35,6 +35,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 #include "cmeresearch_msgs/msg/tinker_stepper_command.hpp"
 #include "cmeresearch_msgs/msg/tinker_stepper_feedback.hpp"
 #include "cmeresearch_stepper_driver/stepper_math.hpp"
+#include "cmeresearch_stepper_driver/stop_gate.hpp"
 #include "cmeresearch_stepper_driver/tinkerforge_bricklet_stepper_driver.hpp"
 
 namespace cmeresearch_stepper_driver
@@ -45,6 +46,9 @@ namespace cmeresearch_stepper_driver
 /// control_mode "velocity" (default, wheels under cmexa_base):
 ///  - subscribes  drive_input  (TinkerStepperCommand, wheel rad/s)
 ///  - command watchdog stops the wheel when commands stop arriving
+///  - software e-stop: full brake and drive_input ignored while robot_state_topic
+///    reports emergency_stop or has been silent for state_timeout (heartbeat).
+///    This supplements a hardware e-stop; it is not a safety function.
 ///
 /// control_mode "position" (stand-alone actuator):
 ///  - action      move_steps    (cmeresearch_msgs/action/MoveSteps)
@@ -52,7 +56,7 @@ namespace cmeresearch_stepper_driver
 ///  - aborts moves on emergency_stop from robot_state_topic
 ///
 /// Both modes:
-///  - publishes   drive_output (TinkerStepperFeedback, every 100 ms;
+///  - publishes   drive_output (TinkerStepperFeedback, at feedback_rate;
 ///                 wheel_velocity in rad/s, current_velocity in microsteps/s)
 ///  - publishes   state        (std_msgs/String, latched, on change):
 ///      connecting | initialized | low_voltage | idle | disconnected | error
@@ -88,6 +92,10 @@ private:
   void sim_tick(double dt);
 
   void timer_callback();
+  // velocity mode: re-evaluate the stop gate, brake and log on transitions.
+  // Returns true while velocity commands are blocked.
+  bool update_stop_gate(double now);
+  void on_robot_state(const cmeresearch_msgs::msg::RobotState & msg);
   void update_state(bool under_voltage);
   void publish_state(const std::string & state);
   double now_s() const;
@@ -107,6 +115,9 @@ private:
   StepperConfig config_;
   std::unique_ptr<StepperDriver> driver_;
   CommandWatchdog watchdog_{0.5};
+  // velocity mode; only touched from executor callbacks (single-threaded spin).
+  StopGate stop_gate_{0.0, 0.0};
+  StopGate::Reason stop_reason_ = StopGate::Reason::None;
 
   std::string wheel_name_;
   double gear_ratio_ = 1.0;

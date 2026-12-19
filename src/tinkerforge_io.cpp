@@ -155,6 +155,8 @@ public:
 
   int stop() override {return silent_stepper_v2_stop(&device_);}
 
+  int full_brake() override {return silent_stepper_v2_full_brake(&device_);}
+
   int set_steps(int32_t steps) override {return silent_stepper_v2_set_steps(&device_, steps);}
 
   int set_target_position(int32_t position) override

@@ -22,7 +22,7 @@ def generate_launch_description():
                 ('drive_output', '/cmexa_base/front_right/feedback'),
             ],
             parameters=[{
-                'bricklet_host': '192.168.1.102',
+                'bricklet_host': 'localhost',  # brickd on this host
                 'bricklet_port': 4223,
                 'brick_position': 'a',
                 'step_resolution': 8,  # microsteps: 1, 2, 4, ..., 256
@@ -37,6 +37,10 @@ def generate_launch_description():
                 'hw_simulation': False,
                 'command_timeout': 0.5,   # stop if commands stop arriving [s]
                 'feedback_timeout': 0.5,  # bricklet data older than this = lost [s]
+                # Full brake if /robot_state is silent this long [s]; 0 to test
+                # without the state machine (sm_robot) running.
+                'state_timeout': 1.0,
+                'feedback_rate': 50.0,  # drive_output [Hz]
                 'connect_retry_ms': 1000,  # retry while brickd is not up yet
                 'standstill_current': 200,
                 'motor_run_current': 800,
