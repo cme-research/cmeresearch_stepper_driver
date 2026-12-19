@@ -57,6 +57,9 @@ def generate_test_description():
             'step_resolution': MICROSTEPS,
             'max_step_vel': MAX_STEP_VEL,
             'wheel_name': 'front_left',
+            # No state machine in this test: heartbeat off (see test_stop_gate.launch.py).
+            'robot_state_topic': '/sim/robot_state',
+            'state_timeout': 0.0,
         }],
         remappings=[('state', '/sim/state')],
     )
@@ -173,6 +176,15 @@ class TestSimulatedDriver(unittest.TestCase):
         n = len(self.feedback)
         self.spin_until(lambda: len(self.feedback) >= n + 2)
         self.assertGreater(self.feedback[-1].current_position, p0)
+
+    def test_feedback_rate_default_50_hz(self):
+        self.spin_until(lambda: bool(self.feedback))
+        n = len(self.feedback)
+        t0 = time.monotonic()
+        self.spin_until(lambda: time.monotonic() - t0 >= 1.0, timeout=1.0)
+        rate = (len(self.feedback) - n) / (time.monotonic() - t0)
+        self.assertGreater(rate, 35.0)
+        self.assertLess(rate, 65.0)
 
     def test_parameters_are_read_only(self):
         from rcl_interfaces.srv import SetParameters

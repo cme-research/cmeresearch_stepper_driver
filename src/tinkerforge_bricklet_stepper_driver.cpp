@@ -311,6 +311,20 @@ void StepperDriver::stop()
   }
 }
 
+void StepperDriver::full_brake()
+{
+  std::lock_guard<std::mutex> lock(device_mutex_);
+  if (!configured_.load()) {
+    return;   // nothing driving: a (re)configured bricklet starts at velocity 0
+  }
+  const int e_code = io_->full_brake();
+  if (e_code != 0) {
+    log(LogLevel::Error, "Full brake failed (error " + std::to_string(e_code) + ")");
+  }
+  // Clear the setpoint as well: drive() alone must not resume the old speed.
+  io_->set_max_velocity(0);
+}
+
 StepperFeedback StepperDriver::feedback() const
 {
   const bool live = status() == DriverStatus::Ready;

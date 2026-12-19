@@ -96,6 +96,11 @@ public:
   /// Ramp the motor down to standstill.
   void stop();
 
+  /// Stop immediately with the bricklet's active full brake (no ramp) and set
+  /// the velocity setpoint to 0, so nothing moves until the next non-zero
+  /// command_velocity(). Used for the software emergency stop.
+  void full_brake();
+
   /// Latest data. While status() is not Ready, `valid` is false and the
   /// velocity is 0, so consumers never integrate frozen values.
   StepperFeedback feedback() const;

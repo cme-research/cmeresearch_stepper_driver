@@ -88,6 +88,8 @@ public:
   virtual int drive(int direction) = 0;
   virtual int set_max_velocity(uint16_t microsteps_per_s) = 0;
   virtual int stop() = 0;
+  /// Immediate active brake, ignoring the deceleration ramp (emergency use).
+  virtual int full_brake() = 0;
 
   // position control (motor frame, microsteps)
   /// Move by `steps` from the current position.
