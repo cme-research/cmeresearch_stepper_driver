@@ -150,10 +150,14 @@ class TestStopGate(unittest.TestCase):
         self.drive()
 
     def test_no_state_machine_stops_after_timeout_since_start(self):
-        # The lonely node never receives a robot state; started > 1 s ago by now.
-        end = time.monotonic() + 1.5
-        while time.monotonic() < end:
-            self.lonely_cmd_pub.publish(TinkerStepperCommand(velocity=1.0))
-            rclpy.spin_once(self.node, timeout_sec=0.02)
+        # The lonely node never receives a robot state. Wait for discovery first
+        # (slow on CI runners), then keep commanding for longer than the timeout.
+        def spin_commanding(seconds, until=None):
+            end = time.monotonic() + seconds
+            while time.monotonic() < end and not (until and until()):
+                self.lonely_cmd_pub.publish(TinkerStepperCommand(velocity=1.0))
+                rclpy.spin_once(self.node, timeout_sec=0.02)
+        spin_commanding(10.0, until=lambda: bool(self.lonely_feedback))
         self.assertTrue(self.lonely_feedback, 'no feedback from the lonely node')
+        spin_commanding(STATE_TIMEOUT + 0.5)
         self.assertTrue(all(fb.current_velocity == 0.0 for fb in self.lonely_feedback[-10:]))
